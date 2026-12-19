@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dengfoc-V4 双电机无感 FOC 上位机</title>
+<style>
+  :root {
+    --bg: #0b1019;
+    --panel: #121a28;
+    --panel-2: #172133;
+    --border: #24324a;
+    --text: #e6edf7;
+    --muted: #8ca0bf;
+    --accent: #38bdf8;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --violet: #a78bfa;
+    --m0: #38bdf8;
+    --m1: #fb923c;
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;
+    --sans: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at top left, #132038 0%, var(--bg) 45%);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    min-height: 100vh;
+    padding: 14px 16px 24px;
+  }
+  .container { max-width: 1460px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+
+  /* Header */
+  header {
+    background: rgba(18, 26, 40, 0.92);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-dot {
+    width: 11px; height: 11px; border-radius: 50%;
+    background: var(--muted); box-shadow: 0 0 0 3px rgba(140,160,191,0.18);
+  }
+  .brand-dot.serial { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .brand-dot.sim { background: var(--violet); box-shadow: 0 0 10px var(--violet); }
+  .brand-dot.fault { background: var(--red); box-shadow: 0 0 12px var(--red); }
+  .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.3px; }
+  .brand .sub { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  select, input[type="number"], input[type="text"] {
+    background: #0d1420;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 5px 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    outline: none;
+  }
+  select:focus, input:focus { border-color: var(--accent); }
+  button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    font-family: var(--sans);
+  }
+  button:hover { border-color: var(--accent); background: #1e2d45; }
+  button:active { transform: translateY(1px); }
+  button.primary { background: #0c4a6e; border-color: #0284c7; color: #e0f2fe; }
+  button.primary:hover { background: #0369a1; }
+  button.success { background: #14532d; border-color: #16a34a; color: #dcfce7; }
+  button.success:hover { background: #15803d; }
+  button.sim-btn { background: #3b2667; border-color: #8b5cf6; color: #ede9fe; }
+  button.sim-btn:hover { background: #4c1d95; }
+  button.danger { background: #7f1d1d; border-color: #ef4444; color: #fee2e2; }
+  button.danger:hover { background: #991b1b; }
+  button.amber { background: #78350f; border-color: #f59e0b; color: #fef3c7; }
+  button.amber:hover { background: #92400e; }
+  button.chip { padding: 3px 8px; font-size: 11px; font-family: var(--mono); background: #0f1726; }
+
+  /* Fault Banner */
+  #fault-banner {
+    display: none;
+    background: linear-gradient(90deg, rgba(127,29,29,0.92), rgba(69,10,10,0.92));
+    border: 1px solid var(--red);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  #fault-banner.show { display: flex; }
+  #fault-banner .ftext { font-weight: 600; color: #fecaca; }
+  #fault-banner .fsub { font-family: var(--mono); font-size: 11px; color: #fca5a5; margin-top: 2px; }
+
+  /* Status KPI Strip */
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(120px, 1fr));
+    gap: 10px;
+  }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 12px;
+  }
+  .kpi .label { font-size: 11px; color: var(--muted); }
+  .kpi .val { font-family: var(--mono); font-size: 16px; font-weight: 700; margin-top: 2px; }
+  .kpi .val.ok { color: var(--green); }
+  .kpi .val.warn { color: var(--amber); }
+  .kpi .val.err { color: var(--red); }
+  .kpi .val.cyan { color: var(--accent); }
+
+  /* Main Dual Motor Grid */
+  .motors-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 13px 14px;
+  }
+  .motor-card.m0 { border-top: 3px solid var(--m0); }
+  .motor-card.m1 { border-top: 3px solid var(--m1); }
+
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .motor-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
+  .badge {
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    padding: 2px 8px; border-radius: 999px;
+    background: #1e293b; color: var(--muted); border: 1px solid var(--border);
+  }
+  .badge.SL_SPD { background: rgba(34,197,94,0.16); color: #4ade80; border-color: #16a34a; }
+  .badge.IF_RUN { background: rgba(56,189,248,0.18); color: #7dd3fc; border-color: #0284c7; }
+  .badge.IF_BLD { background: rgba(167,139,250,0.20); color: #ddd6fe; border-color: #7c3aed; }
+  .badge.ALIGN { background: rgba(245,158,11,0.18); color: #fbbf24; border-color: #d97706; }
+  .badge.FAULT { background: rgba(239,68,68,0.2); color: #f87171; border-color: #dc2626; }
+
+  .motor-body {
+    display: grid;
+    grid-template-columns: 170px 1fr;
+    gap: 14px;
+    align-items: center;
+  }
+  .rotor-box {
+    background: #0d1420;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px;
+    text-align: center;
+  }
+  .rotor-box svg { width: 136px; height: 136px; display: block; margin: 0 auto; }
+  .rotor-dir { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .metric {
+    background: #0d1420;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 9px;
+  }
+  .metric .mlabel { font-size: 11px; color: var(--muted); }
+  .metric .mval { font-family: var(--mono); font-size: 16px; font-weight: 700; margin-top: 2px; }
+  .metric .msub { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+  /* Bi-directional bar gauge */
+  .bar-track {
+    position: relative; height: 6px; border-radius: 99px;
+    background: #1e293b; margin-top: 5px; overflow: hidden;
+  }
+  .bar-mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #475569; }
+  .bar-fill {
+    position: absolute; top: 0; bottom: 0;
+    background: var(--accent); border-radius: 99px; transition: all 0.08s linear;
+  }
+
+  .ctrl-section {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .slider-row { display: flex; align-items: center; gap: 8px; }
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--accent);
+    height: 6px;
+    cursor: pointer;
+  }
+  .motor-card.m1 input[type="range"] { accent-color: var(--m1); }
+  .preset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; justify-content: space-between; }
+  .sim-load-box {
+    display: none;
+    background: rgba(88, 28, 135, 0.16);
+    border: 1px solid rgba(139, 92, 246, 0.45);
+    border-radius: 8px;
+    padding: 7px 9px;
+    gap: 8px;
+    align-items: center;
+  }
+  .sim-load-box.show { display: flex; }
+  .sim-load-box span { font-size: 11px; color: #ddd6fe; white-space: nowrap; }
+
+  /* Sync Control Bar */
+  .sync-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px 14px;
+  }
+  .sync-bar .stitle { font-weight: 700; color: var(--accent); white-space: nowrap; }
+
+  /* Charts */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+  .chart-card canvas {
+    width: 100%; height: 185px; display: block;
+    background: #0a101b; border: 1px solid var(--border); border-radius: 8px;
+  }
+  .legend { display: flex; gap: 10px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .leg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+
+  /* Bottom Grid: Params + Serial Console */
+  .bode-card { margin-bottom: 12px; }
+  .bode-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 10px; }
+  .bode-kpis { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; font-family: var(--mono); font-size: 11.5px; }
+  .bode-pill { background: #0a101b; border: 1px solid var(--border); border-radius: 6px; padding: 3px 9px; color: var(--muted); }
+  .bode-pill b { color: var(--text); }
+  .bode-grid { display: grid; grid-template-columns: 1fr 290px; gap: 12px; }
+  .bode-canvas-col { display: flex; flex-direction: column; gap: 8px; }
+  .bode-canvas-col canvas { width: 100%; height: 155px; background: #0a101b; border: 1px solid var(--border); border-radius: 8px; }
+  .bode-table-wrap { max-height: 318px; overflow-y: auto; background: #070b13; border: 1px solid var(--border); border-radius: 8px; padding: 4px 6px; }
+  .bode-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 10.5px; }
+  .bode-table th { color: var(--muted); text-align: right; padding: 3px 4px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: #070b13; }
+  .bode-table td { text-align: right; padding: 2px 4px; border-bottom: 1px solid rgba(36,50,74,0.45); color: var(--text); }
+  .bottom-grid {
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    gap: 12px;
+  }
+  .param-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11.5px; }
+  .param-table td {
+    padding: 4px 6px; border-bottom: 1px solid rgba(36,50,74,0.65);
+  }
+  .param-table td:first-child { color: var(--muted); }
+  .param-table td:last-child { text-align: right; color: var(--text); font-weight: 600; }
+
+  .console-log {
+    height: 215px; overflow-y: auto;
+    background: #070b13; border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+  }
+  .log-line { white-space: pre-wrap; word-break: break-all; }
+  .log-line .ts { color: #475569; margin-right: 6px; }
+  .log-line.tx { color: #38bdf8; font-weight: 600; }
+  .log-line.rx { color: #cbd5e1; }
+  .log-line.fault, .log-line.error { color: #f87171; font-weight: 600; }
+  .log-line.info { color: #a78bfa; }
+
+  .cmd-row { display: flex; gap: 7px; margin-top: 8px; }
+  .cmd-row input { flex: 1; }
+  .quick-cmds { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+
+  @media (max-width: 1120px) {
+    .kpi-strip { grid-template-columns: repeat(3, 1fr); }
+    .motors-grid, .charts-grid, .bottom-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <!-- Header -->
+  <header>
+    <div class="brand">
+      <div id="conn-dot" class="brand-dot"></div>
+      <div>
+        <h1>Dengfoc-V4 双电机无感 FOC 上位机</h1>
+        <div class="sub">ESP32-WROOM-32-N8 · Ortega 非线性磁链观测器 · 16 kHz PWM / 8 kHz 电流环 / 1 kHz 速度环</div>
+      </div>
+    </div>
+    <div class="toolbar">
+      <select id="port-select" title="选择串口"></select>
+      <select id="baud-select" title="波特率">
+        <option value="115200" selected>115200</option>
+        <option value="921600">921600</option>
+      </select>
+      <button id="btn-refresh" onclick="refreshPorts()">刷新</button>
+      <button id="btn-connect" class="primary" onclick="connectSerial()">连接串口</button>
+      <button id="btn-sim" class="sim-btn" onclick="startSim()">模拟演示模式</button>
+      <button id="btn-disconnect" onclick="disconnectAll()">断开</button>
+      <button onclick="sendCmd('status')">查询状态</button>
+      <button id="btn-telem" onclick="toggleTelemetry()">遥测: OFF</button>
+      <button class="danger" onclick="sendCmd('stop')">紧急停机</button>
+    </div>
+  </header>
+
+  <!-- Fault Banner -->
+  <div id="fault-banner">
+    <div>
+      <div class="ftext" id="fault-text">⚠ 检测到故障锁存，双电机已封波停机 (M_EN=0)</div>
+      <div class="fsub" id="fault-sub"></div>
+    </div>
+    <button class="amber" onclick="sendCmd('reset')">清除故障 (reset)</button>
+  </div>
+
+  <!-- KPI Strip -->
+  <div class="kpi-strip">
+    <div class="kpi"><div class="label">系统状态机</div><div class="val cyan" id="kpi-state">STANDBY_IDLE</div></div>
+    <div class="kpi"><div class="label">母线电压 Vbus</div><div class="val ok" id="kpi-vbus">12.41 V</div></div>
+    <div class="kpi"><div class="label">驱动电源 M_EN (LED5)</div><div class="val" id="kpi-men">0 (OFF)</div></div>
+    <div class="kpi"><div class="label">实时丢拍 Overrun</div><div class="val ok" id="kpi-ov">0</div></div>
+    <div class="kpi"><div class="label">TEZ ISR 峰值</div><div class="val cyan" id="kpi-isr">0.0 us</div></div>
+    <div class="kpi"><div class="label">Core 1 耗时 (均值/峰值)</div><div class="val cyan" id="kpi-loop">0.0 / 0.0 us</div></div>
+  </div>
+
+  <!-- Dual Motor Interactive Cards -->
+  <div class="motors-grid">
+    <!-- M0 Card -->
+    <div class="card motor-card m0">
+      <div class="card-head">
+        <div class="motor-title">
+          <span style="color:var(--m0)">●</span> M0 电机 (2208 · Group 0)
+          <span class="sub" style="font-size:11px;color:var(--muted);font-family:var(--mono)">GPIO32/33/25 · CH3/CH0</span>
+        </div>
+        <span id="m0-badge" class="badge">OFF</span>
+      </div>
+      <div class="motor-body">
+        <div class="rotor-box">
+          <svg id="m0-svg" viewBox="0 0 140 140"></svg>
+          <div class="rotor-dir" id="m0-dir">静止 · 0°</div>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric">
+            <div class="mlabel">实测转速 / 目标</div>
+            <div class="mval" style="color:var(--m0)" id="m0-rpm">+0.0 RPM</div>
+            <div class="msub" id="m0-tgt">目标: 0.0 RPM</div>
+          </div>
+          <div class="metric">
+            <div class="mlabel">磁链观测 Ψ (基准 6.78)</div>
+            <div class="mval" id="m0-psi">6.78 mWb</div>
+            <div class="msub" id="m0-zero">零漂: --</div>
+          </div>
+          <div class="metric">
+            <div class="mlabel">转矩电流 Iq (限幅 ±0.95 A)</div>
+            <div class="mval" id="m0-iq">+0.000 A</div>
+            <div class="bar-track"><div class="bar-mid"></div><div id="m0-iq-bar" class="bar-fill"></div></div>
+          </div>
+          <div class="metric">
+            <div class="mlabel">励磁电流 Id (目标 0 / 对齐 0.40)</div>
+            <div class="mval" id="m0-id">+0.000 A</div>
+            <div class="bar-track"><div class="bar-mid"></div><div id="m0-id-bar" class="bar-fill" style="background:var(--violet)"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="ctrl-section">
+        <div class="slider-row">
+          <button class="success" onclick="startMotorFromUi(0)">起动 M0</button>
+          <button class="danger" onclick="sendCmd('stop 0')">停机</button>
+          <button onclick="flipMotor(0)">反转</button>
+          <input id="m0-slider" type="range" min="-1000" max="1000" step="10" value="300" oninput="onSliderPreview(0, this.value)" onchange="applyMotorSpeed(0, this.value)" />
+          <input id="m0-input" type="number" min="-1000" max="1000" step="10" value="300" style="width:70px" />
+          <button class="primary" onclick="applyMotorSpeed(0, document.getElementById('m0-input').value)">设置</button>
+        </div>
+        <div class="preset-row">
+          <div style="display:flex;gap:4px;flex-wrap:wrap">
+            <button class="chip" onclick="applyMotorSpeed(0, -500)">-500</button>
+            <button class="chip" onclick="applyMotorSpeed(0, -150)">-150</button>
+            <button class="chip" onclick="applyMotorSpeed(0, -80)">-80</button>
+            <button class="chip" onclick="applyMotorSpeed(0, 80)">+80</button>
+            <button class="chip" onclick="applyMotorSpeed(0, 150)">+150</button>
+            <button class="chip" onclick="applyMotorSpeed(0, 300)">+300</button>
+            <button class="chip" onclick="applyMotorSpeed(0, 900)">+900</button>
+          </div>
+          <span class="sub" style="font-size:11px;color:var(--muted);font-family:var(--mono)" id="m0-cmd-hint">指令: s 0 300</span>
+        </div>
+        <div class="sim-load-box" id="m0-sim-box">
+          <span>模拟手捏负载</span>
+          <input id="m0-load" type="range" min="0" max="0.85" step="0.05" value="0" oninput="setSimLoad(0, this.value)" />
+          <span id="m0-load-val">0.00 A</span>
+          <button class="amber" style="padding:3px 7px;font-size:11px" onclick="setSimLoad(0, 0.85)">一键堵转</button>
+          <button class="chip" onclick="setSimLoad(0, 0)">松手</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- M1 Card -->
+    <div class="card motor-card m1">
+      <div class="card-head">
+        <div class="motor-title">
+          <span style="color:var(--m1)">●</span> M1 电机 (2208 · Group 1)
+          <span class="sub" style="font-size:11px;color:var(--muted);font-family:var(--mono)">GPIO26/27/14 · CH7/CH6</span>
+        </div>
+        <span id="m1-badge" class="badge">OFF</span>
+      </div>
+      <div class="motor-body">
+        <div class="rotor-box">
+          <svg id="m1-svg" viewBox="0 0 140 140"></svg>
+          <div class="rotor-dir" id="m1-dir">静止 · 0°</div>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric">
+            <div class="mlabel">实测转速 / 目标</div>
+            <div class="mval" style="color:var(--m1)" id="m1-rpm">+0.0 RPM</div>
+            <div class="msub" id="m1-tgt">目标: 0.0 RPM</div>
+          </div>
+          <div class="metric">
+            <div class="mlabel">磁链观测 Ψ (基准 6.78)</div>
+            <div class="mval" id="m1-psi">6.78 mWb</div>
+            <div class="msub" id="m1-zero">零漂: --</div>
+          </div>
+          <div class="metric">
+            <div class="mlabel">转矩电流 Iq (限幅 ±0.95 A)</div>
+            <div class="mval" id="m1-iq">+0.000 A</div>
+            <div class="bar-track"><div class="bar-mid"></div><div id="m1-iq-bar" class="bar-fill" style="background:var(--m1)"></div></div>
+          </div>
+          <div class="metric">
+            <div class="mlabel">励磁电流 Id (目标 0 / 对齐 0.40)</div>
+            <div class="mval" id="m1-id">+0.000 A</div>
+            <div class="bar-track"><div class="bar-mid"></div><div id="m1-id-bar" class="bar-fill" style="background:var(--violet)"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="ctrl-section">
+        <div class="slider-row">
+          <button class="success" onclick="startMotorFromUi(1)">起动 M1</button>
+          <button class="danger" onclick="sendCmd('stop 1')">停机</button>
+          <button onclick="flipMotor(1)">反转</button>
+          <input id="m1-slider" type="range" min="-1000" max="1000" step="10" value="300" oninput="onSliderPreview(1, this.value)" onchange="applyMotorSpeed(1, this.value)" />
+          <input id="m1-input" type="number" min="-1000" max="1000" step="10" value="300" style="width:70px" />
+          <button class="primary" onclick="applyMotorSpeed(1, document.getElementById('m1-input').value)">设置</button>
+        </div>
+        <div class="preset-row">
+          <div style="display:flex;gap:4px;flex-wrap:wrap">
+            <button class="chip" onclick="applyMotorSpeed(1, -500)">-500</button>
+            <button class="chip" onclick="applyMotorSpeed(1, -150)">-150</button>
+            <button class="chip" onclick="applyMotorSpeed(1, -80)">-80</button>
+            <button class="chip" onclick="applyMotorSpeed(1, 80)">+80</button>
+            <button class="chip" onclick="applyMotorSpeed(1, 150)">+150</button>
+            <button class="chip" onclick="applyMotorSpeed(1, 300)">+300</button>
+            <button class="chip" onclick="applyMotorSpeed(1, 900)">+900</button>
+          </div>
+          <span class="sub" style="font-size:11px;color:var(--muted);font-family:var(--mono)" id="m1-cmd-hint">指令: s 1 300</span>
+        </div>
+        <div class="sim-load-box" id="m1-sim-box">
+          <span>模拟手捏负载</span>
+          <input id="m1-load" type="range" min="0" max="0.85" step="0.05" value="0" oninput="setSimLoad(1, this.value)" />
+          <span id="m1-load-val">0.00 A</span>
+          <button class="amber" style="padding:3px 7px;font-size:11px" onclick="setSimLoad(1, 0.85)">一键堵转</button>
+          <button class="chip" onclick="setSimLoad(1, 0)">松手</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Sync Controls -->
+  <div class="sync-bar">
+    <span class="stitle">双电机同步控制</span>
+    <button class="success" onclick="startAllFromUi()">全部起动</button>
+    <button class="danger" onclick="sendCmd('stop')">全部停机 (stop)</button>
+    <input id="all-slider" type="range" min="-1000" max="1000" step="10" value="300" style="min-width:160px"
+           oninput="document.getElementById('all-input').value=this.value"
+           onchange="applyAllSpeed(this.value)" />
+    <input id="all-input" type="number" min="-1000" max="1000" step="10" value="300" style="width:74px" />
+    <button class="primary" onclick="applyAllSpeed(document.getElementById('all-input').value)">同步设置 (s all)</button>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-left:auto">
+      <button class="chip" onclick="applyAllSpeed(-500)">双 -500</button>
+      <button class="chip" onclick="applyAllSpeed(200)">双 +200</button>
+      <button class="chip" onclick="applyAllSpeed(400)">双 +400</button>
+      <button class="chip" onclick="applyAllSpeed(900)">双 +900</button>
+      <button id="btn-pause-chart" onclick="toggleChartPause()">暂停波形</button>
+      <button onclick="clearCharts()">清空波形</button>
+    </div>
+  </div>
+
+  <!-- Real-time Waveform Charts -->
+  <div class="charts-grid">
+    <div class="card chart-card">
+      <div class="card-head">
+        <strong>转速曲线 (RPM)</strong>
+        <div class="legend">
+          <span><i class="leg-dot" style="background:var(--m0)"></i>M0</span>
+          <span><i class="leg-dot" style="background:var(--m1)"></i>M1</span>
+          <span>虚线=目标</span>
+        </div>
+      </div>
+      <canvas id="chart-rpm"></canvas>
+    </div>
+    <div class="card chart-card">
+      <div class="card-head">
+        <strong>电流环反馈 Iq / Id (A)</strong>
+        <div class="legend">
+          <span><i class="leg-dot" style="background:var(--m0)"></i>M0 Iq</span>
+          <span><i class="leg-dot" style="background:var(--m1)"></i>M1 Iq</span>
+          <span><i class="leg-dot" style="background:var(--violet)"></i>M0 Id</span>
+        </div>
+      </div>
+      <canvas id="chart-curr"></canvas>
+    </div>
+    <div class="card chart-card">
+      <div class="card-head">
+        <strong>Ortega 磁链幅值 Ψ (mWb)</strong>
+        <div class="legend">
+          <span><i class="leg-dot" style="background:var(--m0)"></i>M0</span>
+          <span><i class="leg-dot" style="background:var(--m1)"></i>M1</span>
+          <span>虚线=6.78</span>
+        </div>
+      </div>
+      <canvas id="chart-psi"></canvas>
+    </div>
+  </div>
+
+  <!-- Closed-Loop Sine-Sweep Bode Analyzer -->
+  <div class="card bode-card">
+    <div class="card-head">
+      <strong>闭环正弦扫频 &amp; 伯德图 (Bode Plot) — 实测带宽 / 谐振峰 / 相位滞后</strong>
+      <div class="legend">
+        <span><i class="leg-dot" style="background:var(--m0)"></i>当前实测</span>
+        <span><i class="leg-dot" style="background:var(--m1)"></i>历史对比</span>
+        <span>虚线=250Hz理论一阶 / -3dB</span>
+      </div>
+    </div>
+    <div class="bode-controls">
+      <button class="primary" onclick="startBode('cur', 0)">电流环扫频 M0</button>
+      <button class="primary" onclick="startBode('cur', 1)">电流环扫频 M1</button>
+      <button class="success" onclick="startBode('spd', 0)">速度环扫频 M0</button>
+      <button class="success" onclick="startBode('spd', 1)">速度环扫频 M1</button>
+      <button class="danger" onclick="stopBode()">停止扫频</button>
+      <button onclick="clearBode()">清空曲线</button>
+      <button id="btn-bode-mode" class="amber" onclick="toggleBodeViewMode()">视图: 闭环 T(jω)</button>
+      <div class="bode-kpis">
+        <span class="bode-pill">状态: <b id="bode-status">IDLE</b></span>
+        <span class="bode-pill">类型: <b id="bode-type">--</b></span>
+        <span class="bode-pill">闭环 -3dB: <b id="bode-bw" style="color:var(--m0)">-- Hz</b></span>
+        <span class="bode-pill">开环 ωc: <b id="bode-wc" style="color:var(--ok)">-- Hz</b></span>
+        <span class="bode-pill">相位裕度 PM: <b id="bode-pm" style="color:var(--ok)">-- °</b></span>
+        <span class="bode-pill">谐振峰值: <b id="bode-peak">-- dB</b></span>
+      </div>
+    </div>
+    <div class="bode-grid">
+      <div class="bode-canvas-col">
+        <canvas id="chart-bode-mag"></canvas>
+        <canvas id="chart-bode-phase"></canvas>
+      </div>
+      <div class="bode-table-wrap">
+        <table class="bode-table">
+          <thead><tr><th>#</th><th>Freq(Hz)</th><th>|H|(dB)</th><th>∠deg</th></tr></thead>
+          <tbody id="bode-tbody"><tr><td colspan="4" style="text-align:center;color:#64748b;padding:18px">点击上方按钮开始正弦扫频</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Params & Raw Serial Terminal -->
+  <div class="bottom-grid">
+    <div class="card">
+      <div class="card-head"><strong>已定型 2208 物理参数与控制架构</strong></div>
+      <table class="param-table" id="param-table">
+        <tr><td>相电阻 Rs / 相电感 Ls</td><td>8.300 Ω / 1.310 mH</td></tr>
+        <tr><td>永磁磁链 ψf / 死区 Vdt</td><td>6.780 mWb / 0.040 V</td></tr>
+        <tr><td>极对数 PP / 采样灵敏度</td><td>7 对极 / 500 mV/A</td></tr>
+        <tr><td>PWM 载波 / FOC 交错频率</td><td>16 kHz / 8 kHz (每路)</td></tr>
+        <tr><td>速度环频率 / 斜坡限幅</td><td>1 kHz / 2800 RPM/s</td></tr>
+        <tr><td>电流环 PI (250 Hz 带宽)</td><td>Kp=2.058 / Ki=13037.6</td></tr>
+        <tr><td>速度环 PI (2-DOF β=0.65)</td><td>Kp=0.00038 / Ki=0.00220</td></tr>
+        <tr><td>Ortega 观测器 / PLL 带宽</td><td>γ=3.5e6 / 25 Hz</td></tr>
+        <tr><td>安全保护 (Vbus / Iq / OCP)</td><td>9–15 V / ±0.95 A / 1.50 A</td></tr>
+        <tr><td>混合低速 I/F ↔ 观测器</td><td>0.28 A / 限幅±320 RPM / 150 ms S曲线</td></tr>
+        <tr><td>堵转双停判定</td><td>闭环&amp;I/F双监测 (450ms重捕/0.9s双停)</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <strong>实时串口终端 (直观查看收发指令与固件返回)</strong>
+        <button class="chip" onclick="document.getElementById('console-log').innerHTML=''">清屏</button>
+      </div>
+      <div class="console-log" id="console-log"></div>
+      <div class="cmd-row">
+        <input id="manual-cmd" type="text" placeholder="输入串口命令，如 start / s 0 700 / s 1 -500 / status / stop / reset"
+               onkeydown="if(event.key==='Enter') sendManualCmd()" />
+        <button class="primary" onclick="sendManualCmd()">发送</button>
+      </div>
+      <div class="quick-cmds">
+        <button class="chip" onclick="sendCmd('help')">help</button>
+        <button class="chip" onclick="sendCmd('status')">status</button>
+        <button class="chip" onclick="sendCmd('p on')">p on</button>
+        <button class="chip" onclick="sendCmd('p off')">p off</button>
+        <button class="chip" onclick="sendCmd('start')">start</button>
+        <button class="chip" onclick="sendCmd('s 0 700')">s 0 700</button>
+        <button class="chip" onclick="sendCmd('s 1 -500')">s 1 -500</button>
+        <button class="chip" onclick="sendCmd('s all 400')">s all 400</button>
+        <button class="chip" onclick="sendCmd('stop')">stop</button>
+        <button class="chip" onclick="sendCmd('reset')">reset</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let lastLogSeq = 0;
+let chartPaused = false;
+let latestState = null;
+let rotorAngleDeg = [0, 0];
+let lastFrameTs = performance.now();
+
+// Build sleek SVG 2208 outrunner bell graphic (12 stator teeth, 14 rotor magnets + pointer)
+function buildMotorSvg(svgId, accentColor) {
+  const svg = document.getElementById(svgId);
+  const cx = 70, cy = 70;
+  let teeth = '';
+  for (let i = 0; i < 12; i++) {
+    const a = (i * 30) * Math.PI / 180;
+    const x1 = cx + Math.cos(a) * 18, y1 = cy + Math.sin(a) * 18;
+    const x2 = cx + Math.cos(a) * 34, y2 = cy + Math.sin(a) * 34;
+    teeth += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#334155" stroke-width="5" stroke-linecap="round"/>`;
+  }
+  let magnets = '';
+  for (let i = 0; i < 14; i++) {
+    const a = (i * (360 / 14)) * Math.PI / 180;
+    const x = cx + Math.cos(a) * 51, y = cy + Math.sin(a) * 51;
+    const fill = (i % 2 === 0) ? accentColor : '#64748b';
+    magnets += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.2" fill="${fill}" opacity="${i % 2 === 0 ? '0.95' : '0.65'}"/>`;
+  }
+  svg.innerHTML = `
+    <circle id="${svgId}-ring" cx="70" cy="70" r="64" fill="#0f172a" stroke="#334155" stroke-width="3"/>
+    <g id="${svgId}-stator">${teeth}</g>
+    <g id="${svgId}-rotor">
+      <circle cx="70" cy="70" r="57" fill="none" stroke="${accentColor}" stroke-width="2" stroke-dasharray="10 6" opacity="0.65"/>
+      ${magnets}
+      <line x1="70" y1="70" x2="70" y2="12" stroke="#f8fafc" stroke-width="2.6" stroke-linecap="round"/>
+      <polygon points="70,8 65,18 75,18" fill="#f8fafc"/>
+      <circle cx="70" cy="70" r="13" fill="#1e293b" stroke="${accentColor}" stroke-width="2.2"/>
+      <circle cx="70" cy="70" r="4" fill="#e2e8f0"/>
+    </g>
+  `;
+}
+
+buildMotorSvg('m0-svg', '#38bdf8');
+buildMotorSvg('m1-svg', '#fb923c');
+
+// Smooth 60fps rotor animation driven by live RPM feedback
+function animateRotors(now) {
+  const dt = Math.min(0.08, (now - lastFrameTs) / 1000);
+  lastFrameTs = now;
+  if (latestState && latestState.motors) {
+    for (let i = 0; i < 2; i++) {
+      const m = latestState.motors[i];
+      // Scale angular velocity visually; freeze immediately when OFF, standby, faulted, or disconnected
+      const isStopped = latestState.mode === 'disconnected' ||
+                        latestState.fault_active ||
+                        !latestState.driver_enabled ||
+                        latestState.system_state !== 'RUNNING_ACTIVE' ||
+                        m.mode === 'OFF' ||
+                        m.mode === 'ALIGN';
+      const rpm = isStopped ? 0 : (m.rpm || 0);
+      const degPerSec = (rpm / 60) * 360 * 0.25;
+      rotorAngleDeg[i] = (rotorAngleDeg[i] + degPerSec * dt) % 360;
+      if (rotorAngleDeg[i] < 0) rotorAngleDeg[i] += 360;
+      const rotor = document.getElementById(`m${i}-svg-rotor`);
+      if (rotor) rotor.setAttribute('transform', `rotate(${rotorAngleDeg[i].toFixed(1)} 70 70)`);
+      const ring = document.getElementById(`m${i}-svg-ring`);
+      if (ring) {
+        if (latestState.fault_active) ring.setAttribute('stroke', '#ef4444');
+        else if (m.mode === 'ALIGN') ring.setAttribute('stroke', '#f59e0b');
+        else if (m.mode === 'IF_RUN') ring.setAttribute('stroke', '#38bdf8');
+        else if (m.mode === 'IF_BLD') ring.setAttribute('stroke', '#a78bfa');
+        else if (m.mode === 'SL_SPD' && !isStopped) ring.setAttribute('stroke', '#22c55e');
+        else ring.setAttribute('stroke', '#334155');
+      }
+      const dirEl = document.getElementById(`m${i}-dir`);
+      if (dirEl) {
+        const dirTxt = isStopped
+          ? (m.mode === 'ALIGN' ? '预定位 0°' : '静止')
+          : (Math.abs(rpm) < 5 ? '静止' : (rpm > 0 ? '↻ 正转' : '↺ 反转'));
+        dirEl.textContent = `${dirTxt} · ${rotorAngleDeg[i].toFixed(0)}°`;
+      }
+    }
+  }
+  requestAnimationFrame(animateRotors);
+}
+requestAnimationFrame(animateRotors);
+
+function sanitizeUiRpm(raw) {
+  let v = Number(raw);
+  if (!Number.isFinite(v) || Math.abs(v) < 1) return 0;
+  const s = v >= 0 ? 1 : -1;
+  let m = Math.abs(v);
+  if (m < 30) m = 30;
+  if (m > 1000) m = 1000;
+  return Math.round(s * m);
+}
+
+function onSliderPreview(id, val) {
+  const v = sanitizeUiRpm(val);
+  document.getElementById(`m${id}-input`).value = v;
+  document.getElementById(`m${id}-cmd-hint`).textContent = v === 0 ? `指令: stop ${id}` : `指令: s ${id} ${v}`;
+}
+
+function applyMotorSpeed(id, raw) {
+  const v = sanitizeUiRpm(raw);
+  document.getElementById(`m${id}-slider`).value = v;
+  document.getElementById(`m${id}-input`).value = v;
+  document.getElementById(`m${id}-cmd-hint`).textContent = v === 0 ? `指令: stop ${id}` : `指令: s ${id} ${v}`;
+  sendCmd(v === 0 ? `stop ${id}` : `s ${id} ${v}`);
+}
+
+function startMotorFromUi(id) {
+  let v = sanitizeUiRpm(document.getElementById(`m${id}-input`).value);
+  if (Math.abs(v) < 30) v = 300;
+  applyMotorSpeed(id, v);
+}
+
+function startAllFromUi() {
+  let v = sanitizeUiRpm(document.getElementById('all-input').value);
+  if (Math.abs(v) < 30) v = 300;
+  applyAllSpeed(v);
+}
+
+function flipMotor(id) {
+  const cur = Number(document.getElementById(`m${id}-input`).value) || 300;
+  applyMotorSpeed(id, -cur);
+}
+
+function applyAllSpeed(raw) {
+  const v = sanitizeUiRpm(raw);
+  document.getElementById('all-slider').value = v;
+  document.getElementById('all-input').value = v;
+  for (const id of [0, 1]) {
+    document.getElementById(`m${id}-slider`).value = v;
+    document.getElementById(`m${id}-input`).value = v;
+    document.getElementById(`m${id}-cmd-hint`).textContent = v === 0 ? `指令: stop ${id}` : `指令: s ${id} ${v}`;
+  }
+  sendCmd(v === 0 ? 'stop' : `s all ${v}`);
+}
+
+async function postJson(url, body = {}) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return res.json();
+}
+
+async function refreshPorts() {
+  const res = await fetch('/api/ports');
+  const data = await res.json();
+  const sel = document.getElementById('port-select');
+  const prev = sel.value || 'COM8';
+  sel.innerHTML = '';
+  for (const p of data.ports) {
+    const opt = document.createElement('option');
+    opt.value = p.device;
+    opt.textContent = p.description ? `${p.device} (${p.description.slice(0, 26)})` : p.device;
+    if (p.device === prev) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  if (data.ports.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = ''; opt.textContent = '无可用串口';
+    sel.appendChild(opt);
+  }
+}
+
+async function connectSerial() {
+  const port = document.getElementById('port-select').value;
+  const baudrate = Number(document.getElementById('baud-select').value);
+  const res = await postJson('/api/connect', { port, baudrate });
+  if (!res.ok) alert('连接失败: ' + (res.error || '未知错误'));
+}
+
+async function startSim() {
+  await postJson('/api/simulate');
+}
+
+async function disconnectAll() {
+  await postJson('/api/disconnect');
+}
+
+async function sendCmd(cmd) {
+  const res = await postJson('/api/command', { command: cmd });
+  if (!res.ok && res.error) appendLogLocal('error', res.error);
+}
+
+function sendManualCmd() {
+  const inp = document.getElementById('manual-cmd');
+  const cmd = inp.value.trim();
+  if (!cmd) return;
+  sendCmd(cmd);
+  inp.value = '';
+}
+
+function toggleTelemetry() {
+  const next = (latestState && latestState.telemetry_print_on) ? 'off' : 'on';
+  sendCmd('p ' + next);
+}
+
+async function setSimLoad(id, val) {
+  const v = Number(val);
+  document.getElementById(`m${id}-load`).value = v;
+  document.getElementById(`m${id}-load-val`).textContent = v.toFixed(2) + ' A';
+  await postJson('/api/sim_load', { motor_id: id, load_amp: v });
+}
+
+function toggleChartPause() {
+  chartPaused = !chartPaused;
+  document.getElementById('btn-pause-chart').textContent = chartPaused ? '继续波形' : '暂停波形';
+}
+
+async function clearCharts() {
+  await postJson('/api/clear_history');
+}
+
+async function startBode(type, motor) {
+  const res = await postJson('/api/bode/start', { type, motor });
+  if (!res.ok && res.error) appendLogLocal('error', res.error);
+}
+
+async function stopBode() {
+  await postJson('/api/bode/stop');
+}
+
+async function clearBode() {
+  await postJson('/api/bode/clear');
+}
+
+let bodeViewMode = 'closed'; // 'closed' = T(jw), 'open' = L(jw) = T/(1-T)
+
+function toggleBodeViewMode() {
+  bodeViewMode = (bodeViewMode === 'closed') ? 'open' : 'closed';
+  document.getElementById('btn-bode-mode').textContent =
+    bodeViewMode === 'closed' ? '视图: 闭环 T(jω)' : '视图: 开环 L(jω)=T/(1-T)';
+  if (latestState && latestState.bode) renderBode(latestState.bode);
+}
+
+// Derive open-loop L(jw) = T(jw) / (1 - T(jw)) and compute exact crossover wc & phase margin PM
+function computeOpenLoopAnalysis(closedPts) {
+  if (!closedPts || closedPts.length === 0) {
+    return { openPts: [], wcHz: -1, pmDeg: null, gmDb: null, phaseAtBw: null };
+  }
+  const openPts = [];
+  let prevPh = null;
+  for (const pt of closedPts) {
+    const m = Math.pow(10, pt.mag_db / 20);
+    const phi = pt.phase_deg * Math.PI / 180;
+    const tRe = m * Math.cos(phi);
+    const tIm = m * Math.sin(phi);
+    const dRe = 1 - tRe;
+    const dIm = -tIm;
+    const dSq = Math.max(1e-8, dRe * dRe + dIm * dIm);
+    const lRe = (tRe * dRe + tIm * dIm) / dSq;
+    const lIm = (tIm * dRe - tRe * dIm) / dSq;
+    const lMag = Math.max(1e-5, Math.sqrt(lRe * lRe + lIm * lIm));
+    let lPh = Math.atan2(lIm, lRe) * 180 / Math.PI;
+    // Unwrap smoothly starting from negative angles (-90 deg downward for PI loops)
+    if (prevPh === null) {
+      if (lPh > 20) lPh -= 360;
+    } else {
+      while (lPh - prevPh > 180) lPh -= 360;
+      while (lPh - prevPh < -180) lPh += 360;
+    }
+    prevPh = lPh;
+    openPts.push({
+      idx: pt.idx, f: pt.f,
+      mag_db: 20 * Math.log10(lMag),
+      phase_deg: lPh,
+    });
+  }
+
+  let wcHz = -1, pmDeg = null, gmDb = null;
+  for (let i = 1; i < openPts.length; i++) {
+    const a = openPts[i - 1], b = openPts[i];
+    if (wcHz < 0 && a.mag_db > 0 && b.mag_db <= 0) {
+      const r = (a.mag_db - 0) / (a.mag_db - b.mag_db);
+      wcHz = a.f + r * (b.f - a.f);
+      const phAtWc = a.phase_deg + r * (b.phase_deg - a.phase_deg);
+      pmDeg = 180 + phAtWc;
+    }
+    if (gmDb === null && a.phase_deg > -180 && b.phase_deg <= -180) {
+      const r = (a.phase_deg - (-180)) / (a.phase_deg - b.phase_deg);
+      const magAt180 = a.mag_db + r * (b.mag_db - a.mag_db);
+      gmDb = -magAt180;
+    }
+  }
+  return { openPts, wcHz, pmDeg, gmDb };
+}
+
+function interpolatePhaseAtFreq(pts, targetF) {
+  if (!pts || pts.length < 2 || targetF <= 0) return null;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    if (targetF >= a.f && targetF <= b.f) {
+      const r = (targetF - a.f) / Math.max(1e-6, b.f - a.f);
+      return a.phase_deg + r * (b.phase_deg - a.phase_deg);
+    }
+  }
+  return null;
+}
+
+function drawBodeCanvas(canvasId, bode, isMag, analysis) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth || 620;
+  const h = canvas.clientHeight || 155;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const isOpen = (bodeViewMode === 'open');
+  const isCur = (bode.type !== 'SPD');
+  const fMin = isCur ? 10 : 0.5;
+  const fMax = isCur ? 1000 : 40;
+  const yMin = isMag ? (isOpen ? -20 : -20) : -210;
+  const yMax = isMag ? (isOpen ? 30 : 8) : 30;
+  const padL = 48, padR = 14, padT = 16, padB = 20;
+  const pw = w - padL - padR, ph = h - padT - padB;
+  const logMin = Math.log10(fMin), logMax = Math.log10(fMax);
+  const xToPx = f => padL + ((Math.log10(Math.max(fMin, Math.min(fMax, f))) - logMin) / (logMax - logMin)) * pw;
+  const yToPx = v => padT + (1 - (Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
+
+  ctx.font = '10px ui-monospace, Consolas, monospace';
+  ctx.strokeStyle = '#1b263b';
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#64748b';
+
+  // Horizontal grid
+  const yTicks = isMag
+    ? (isOpen ? [-20, -10, 0, 10, 20, 30] : [-20, -12, -6, -3, 0, 6])
+    : [-180, -135, -90, -45, 0];
+  ctx.textAlign = 'right';
+  for (const yt of yTicks) {
+    const y = yToPx(yt);
+    ctx.save();
+    if ((isMag && (yt === 0 || (!isOpen && yt === -3))) || (!isMag && (yt === -45 || yt === -90 || yt === -180))) {
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = (yt === 0 || yt === -3 || yt === -180) ? '#64748b' : '#26354f';
+    }
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    ctx.restore();
+    ctx.fillText(isMag ? `${yt}dB` : `${yt}°`, padL - 5, y + 3);
+  }
+
+  // Log-frequency vertical grid
+  const fTicks = isCur ? [10, 20, 50, 100, 200, 250, 500, 1000] : [0.5, 1, 2, 5, 10, 20, 40];
+  ctx.textAlign = 'center';
+  for (const ft of fTicks) {
+    const x = xToPx(ft);
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - padB); ctx.stroke();
+    ctx.fillText(ft >= 1 ? ft.toFixed(0) : ft.toFixed(1), x, h - 6);
+  }
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText(
+    isMag
+      ? (isOpen ? '开环幅频 |L(jω)| (dB) — 穿越 0dB 处即为 ωc' : '闭环幅频 |T(jω)| (dB) — 穿越 -3dB 处即为带宽 BW')
+      : (isOpen ? '开环相频 ∠L(jω) (deg) — ωc 处距 -180° 即为相位裕度 PM' : '闭环相频 ∠T(jω) (deg)'),
+    padL + 4, 11
+  );
+
+  // Theoretical 250 Hz reference for current loop
+  if (isCur) {
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = 'rgba(148,163,184,0.42)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let i = 0; i <= 80; i++) {
+      const f = Math.pow(10, logMin + (logMax - logMin) * (i / 80));
+      const wr = f / 250.0;
+      const val = isOpen
+        ? (isMag ? -20 * Math.log10(wr) : -90 - f * 0.0001875 * 360)
+        : (isMag ? -10 * Math.log10(1 + wr * wr) : -Math.atan(wr) * 180 / Math.PI - f * 0.0001875 * 360);
+      const x = xToPx(f), y = yToPx(val);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Previous saved curves for comparison
+  if (!isOpen && bode.saved_runs && bode.saved_runs.length > 0) {
+    const colors = ['rgba(251,146,60,0.55)', 'rgba(167,139,250,0.55)', 'rgba(52,211,153,0.45)'];
+    bode.saved_runs.slice(-2).forEach((run, rIdx) => {
+      if (run.type !== bode.type || !run.points || run.points.length < 2) return;
+      ctx.save();
+      ctx.strokeStyle = colors[rIdx % colors.length];
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      run.points.forEach((pt, idx) => {
+        const x = xToPx(pt.f), y = yToPx(isMag ? pt.mag_db : pt.phase_deg);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  // Active curve (closed-loop or derived open-loop)
+  const pts = isOpen ? analysis.openPts : (bode.points || []);
+  if (pts.length === 0) {
+    ctx.fillStyle = '#475569';
+    ctx.textAlign = 'center';
+    ctx.fillText('等待扫频数据…', padL + pw / 2, padT + ph / 2);
+    return;
+  }
+  const lineColor = isOpen ? '#34d399' : '#38bdf8';
+  ctx.save();
+  ctx.strokeStyle = lineColor;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  pts.forEach((pt, idx) => {
+    const x = xToPx(pt.f), y = yToPx(isMag ? pt.mag_db : pt.phase_deg);
+    if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  ctx.fillStyle = lineColor;
+  for (const pt of pts) {
+    ctx.beginPath();
+    ctx.arc(xToPx(pt.f), yToPx(isMag ? pt.mag_db : pt.phase_deg), 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Draw vertical reference line through BOTH mag and phase charts!
+  const markFreq = isOpen ? analysis.wcHz : bode.bw_hz;
+  if (markFreq > 0) {
+    const bx = xToPx(markFreq);
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = isOpen ? '#34d399' : '#fbbf24';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.moveTo(bx, padT); ctx.lineTo(bx, h - padB); ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (isMag) {
+      ctx.fillStyle = isOpen ? '#34d399' : '#fbbf24';
+      ctx.textAlign = bx > w - 110 ? 'right' : 'left';
+      const lx = bx > w - 110 ? bx - 5 : bx + 5;
+      ctx.fillText(isOpen ? `ωc=${markFreq.toFixed(1)}Hz` : `BW=${markFreq.toFixed(1)}Hz`, lx, padT + 22);
+    } else {
+      const phAtMark = interpolatePhaseAtFreq(pts, markFreq);
+      if (phAtMark !== null) {
+        const py = yToPx(phAtMark);
+        if (isOpen && analysis.pmDeg !== null) {
+          // Draw bright vertical PM margin bracket from -180° up to L(wc) phase!
+          const y180 = yToPx(-180);
+          ctx.strokeStyle = '#34d399';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath(); ctx.moveTo(bx, y180); ctx.lineTo(bx, py); ctx.stroke();
+          ctx.fillStyle = '#34d399';
+          ctx.beginPath(); ctx.arc(bx, py, 4, 0, Math.PI * 2); ctx.fill();
+          ctx.textAlign = bx > w - 130 ? 'right' : 'left';
+          const lx = bx > w - 130 ? bx - 6 : bx + 6;
+          ctx.fillText(`PM=${analysis.pmDeg.toFixed(1)}° (剩${analysis.pmDeg.toFixed(0)}°)`, lx, (py + y180) / 2 + 3);
+        } else {
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath(); ctx.arc(bx, py, 4, 0, Math.PI * 2); ctx.fill();
+          ctx.textAlign = bx > w - 120 ? 'right' : 'left';
+          const lx = bx > w - 120 ? bx - 6 : bx + 6;
+          ctx.fillText(`∠=${phAtMark.toFixed(1)}°`, lx, py - 6);
+        }
+      }
+    }
+    ctx.restore();
+  }
+}
+
+function renderBode(bode) {
+  if (!bode) return;
+  const analysis = computeOpenLoopAnalysis(bode.points || []);
+  document.getElementById('bode-status').textContent = bode.status || 'IDLE';
+  document.getElementById('bode-type').textContent = (bode.points && bode.points.length) || bode.running
+    ? `${bode.type} · M${bode.motor} (${bode.fs_hz}Hz)` : '--';
+  document.getElementById('bode-bw').textContent = bode.bw_hz > 0 ? `${bode.bw_hz.toFixed(1)} Hz` : '-- Hz';
+  document.getElementById('bode-wc').textContent = analysis.wcHz > 0 ? `${analysis.wcHz.toFixed(1)} Hz` : '-- Hz';
+  document.getElementById('bode-pm').textContent = analysis.pmDeg !== null ? `${analysis.pmDeg.toFixed(1)}°` : '-- °';
+  document.getElementById('bode-peak').textContent = (bode.points && bode.points.length) ? `${bode.peak_db.toFixed(2)} dB` : '-- dB';
+
+  drawBodeCanvas('chart-bode-mag', bode, true, analysis);
+  drawBodeCanvas('chart-bode-phase', bode, false, analysis);
+
+  const tablePts = (bodeViewMode === 'open') ? analysis.openPts : (bode.points || []);
+  const tbody = document.getElementById('bode-tbody');
+  if (tablePts && tablePts.length > 0) {
+    tbody.innerHTML = tablePts.map(pt =>
+      `<tr><td>${pt.idx}</td><td>${pt.f.toFixed(pt.f >= 10 ? 0 : 1)}</td><td>${pt.mag_db >= 0 ? '+' : ''}${pt.mag_db.toFixed(2)}</td><td>${pt.phase_deg.toFixed(1)}</td></tr>`
+    ).join('');
+  } else {
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#64748b;padding:18px">点击上方按钮开始正弦扫频</td></tr>';
+  }
+}
+
+function appendLogLocal(kind, text) {
+  const box = document.getElementById('console-log');
+  const div = document.createElement('div');
+  div.className = 'log-line ' + kind;
+  const ts = new Date().toTimeString().slice(0, 8);
+  div.innerHTML = `<span class="ts">[${ts}]</span>${escapeHtml(text)}`;
+  box.appendChild(div);
+  while (box.children.length > 220) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function setBidirectionalBar(elId, val, maxAbs) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const pct = Math.min(50, Math.abs(val) / maxAbs * 50);
+  if (val >= 0) {
+    el.style.left = '50%';
+    el.style.width = pct.toFixed(1) + '%';
+  } else {
+    el.style.left = (50 - pct).toFixed(1) + '%';
+    el.style.width = pct.toFixed(1) + '%';
+  }
+}
+
+function drawChart(canvasId, history, series, yMin, yMax, refLine = null) {
+  const canvas = document.getElementById(canvasId);
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth || 360;
+  const h = canvas.clientHeight || 185;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const padL = 44, padR = 10, padT = 10, padB = 18;
+  const pw = w - padL - padR, ph = h - padT - padB;
+  const yToPx = v => padT + (1 - (v - yMin) / (yMax - yMin)) * ph;
+
+  // Grid lines
+  ctx.strokeStyle = '#1b263b';
+  ctx.lineWidth = 1;
+  ctx.font = '10px ui-monospace, Consolas, monospace';
+  ctx.fillStyle = '#64748b';
+  ctx.textAlign = 'right';
+  const ticks = 4;
+  for (let i = 0; i <= ticks; i++) {
+    const v = yMin + (yMax - yMin) * (i / ticks);
+    const y = yToPx(v);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    ctx.fillText(Math.abs(yMax) >= 10 ? v.toFixed(0) : v.toFixed(2), padL - 5, y + 3);
+  }
+
+  // Zero line / Reference line
+  if (yMin < 0 && yMax > 0) {
+    ctx.strokeStyle = '#334155';
+    ctx.beginPath(); ctx.moveTo(padL, yToPx(0)); ctx.lineTo(w - padR, yToPx(0)); ctx.stroke();
+  }
+  if (refLine !== null) {
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = '#475569';
+    ctx.beginPath(); ctx.moveTo(padL, yToPx(refLine)); ctx.lineTo(w - padR, yToPx(refLine)); ctx.stroke();
+    ctx.restore();
+  }
+
+  if (!history || history.length < 2) {
+    ctx.fillStyle = '#475569';
+    ctx.textAlign = 'center';
+    ctx.fillText('等待遥测数据…', padL + pw / 2, padT + ph / 2);
+    return;
+  }
+
+  for (const s of series) {
+    ctx.save();
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = s.dashed ? 1.2 : 2.0;
+    if (s.dashed) ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    history.forEach((pt, idx) => {
+      const x = padL + (idx / Math.max(1, history.length - 1)) * pw;
+      const y = Math.max(padT, Math.min(padT + ph, yToPx(pt[s.key] ?? 0)));
+      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function renderState(st) {
+  latestState = st;
+
+  const dot = document.getElementById('conn-dot');
+  dot.className = 'brand-dot';
+  if (st.fault_active) dot.classList.add('fault');
+  else if (st.mode === 'serial') dot.classList.add('serial');
+  else if (st.mode === 'sim') dot.classList.add('sim');
+
+  const kState = document.getElementById('kpi-state');
+  kState.textContent = st.system_state;
+  kState.className = 'val ' + (st.fault_active ? 'err' : st.driver_enabled ? 'ok' : 'cyan');
+
+  const kVbus = document.getElementById('kpi-vbus');
+  kVbus.textContent = `${st.vbus_volt.toFixed(2)} V`;
+  kVbus.className = 'val ' + (st.vbus_volt >= 9 && st.vbus_volt <= 15 ? 'ok' : 'err');
+
+  const kMen = document.getElementById('kpi-men');
+  kMen.textContent = st.driver_enabled ? '1 (10V ON)' : '0 (OFF)';
+  kMen.className = 'val ' + (st.driver_enabled ? 'ok' : '');
+
+  const kOv = document.getElementById('kpi-ov');
+  kOv.textContent = st.overrun_count;
+  kOv.className = 'val ' + (st.overrun_count === 0 ? 'ok' : 'warn');
+
+  document.getElementById('kpi-isr').textContent = `${st.isr_max_us.toFixed(1)} us`;
+  document.getElementById('kpi-loop').textContent = `${st.loop_avg_us.toFixed(1)} / ${st.loop_max_us.toFixed(1)} us`;
+  document.getElementById('btn-telem').textContent = `遥测: ${st.telemetry_print_on ? 'ON' : 'OFF'}`;
+
+  const banner = document.getElementById('fault-banner');
+  if (st.fault_active) {
+    banner.classList.add('show');
+    document.getElementById('fault-text').textContent = `⚠ 故障锁存 (${st.fault_motor || '--'}): ${st.fault_reason || '已双路封波停机'}`;
+    document.getElementById('fault-sub').textContent = `${st.fault_currents || ''} | M_EN=0 | 点击右侧按钮或输入 reset 清除锁存`;
+  } else {
+    banner.classList.remove('show');
+  }
+
+  // Update motor cards
+  for (let i = 0; i < 2; i++) {
+    const m = st.motors[i];
+    const badge = document.getElementById(`m${i}-badge`);
+    const dispMode = st.fault_active ? 'FAULT' : m.mode;
+    badge.textContent = dispMode;
+    badge.className = 'badge ' + dispMode;
+
+    document.getElementById(`m${i}-rpm`).textContent = `${m.rpm >= 0 ? '+' : ''}${m.rpm.toFixed(1)} RPM`;
+    document.getElementById(`m${i}-tgt`).textContent = `目标: ${m.target_rpm >= 0 ? '+' : ''}${m.target_rpm.toFixed(1)} RPM`;
+    document.getElementById(`m${i}-psi`).textContent = `${m.psi_mwb.toFixed(2)} mWb`;
+    document.getElementById(`m${i}-iq`).textContent = `${m.iq >= 0 ? '+' : ''}${m.iq.toFixed(3)} A`;
+    document.getElementById(`m${i}-id`).textContent = `${m.id >= 0 ? '+' : ''}${m.id.toFixed(3)} A`;
+    if (m.zero_cs1_mv > 0) {
+      document.getElementById(`m${i}-zero`).textContent = `零漂: ${m.zero_cs1_mv.toFixed(0)}/${m.zero_cs2_mv.toFixed(0)} mV`;
+    }
+    setBidirectionalBar(`m${i}-iq-bar`, m.iq, 0.95);
+    setBidirectionalBar(`m${i}-id-bar`, m.id, 0.60);
+
+    const simBox = document.getElementById(`m${i}-sim-box`);
+    if (st.mode === 'sim') {
+      simBox.classList.add('show');
+      document.getElementById(`m${i}-load`).value = m.sim_load_amp;
+      document.getElementById(`m${i}-load-val`).textContent = `${Number(m.sim_load_amp).toFixed(2)} A`;
+    } else {
+      simBox.classList.remove('show');
+    }
+  }
+
+  // Append incremental raw serial logs
+  if (st.logs && st.logs.length > 0) {
+    const box = document.getElementById('console-log');
+    for (const entry of st.logs) {
+      const div = document.createElement('div');
+      div.className = 'log-line ' + entry.kind;
+      div.innerHTML = `<span class="ts">[${entry.ts}]</span>${escapeHtml(entry.text)}`;
+      box.appendChild(div);
+    }
+    while (box.children.length > 220) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+    lastLogSeq = st.log_seq;
+  }
+
+  // Draw live charts
+  if (!chartPaused) {
+    drawChart('chart-rpm', st.history, [
+      { key: 'm0_tgt', color: '#38bdf8', dashed: true },
+      { key: 'm1_tgt', color: '#fb923c', dashed: true },
+      { key: 'm0_rpm', color: '#38bdf8' },
+      { key: 'm1_rpm', color: '#fb923c' },
+    ], -1050, 1050);
+
+    drawChart('chart-curr', st.history, [
+      { key: 'm0_id', color: '#a78bfa', dashed: true },
+      { key: 'm0_iq', color: '#38bdf8' },
+      { key: 'm1_iq', color: '#fb923c' },
+    ], -0.85, 0.85);
+
+    drawChart('chart-psi', st.history, [
+      { key: 'm0_psi', color: '#38bdf8' },
+      { key: 'm1_psi', color: '#fb923c' },
+    ], 0, 9.0, 6.78);
+  }
+  renderBode(st.bode);
+}
+
+async function pollLoop() {
+  try {
+    const res = await fetch(`/api/state?since=${lastLogSeq}`);
+    const st = await res.json();
+    renderState(st);
+  } catch (e) {
+    // Wait silently while server restarts
+  }
+  setTimeout(pollLoop, 120);
+}
+
+refreshPorts();
+pollLoop();
+</script>
+</body>
+</html>

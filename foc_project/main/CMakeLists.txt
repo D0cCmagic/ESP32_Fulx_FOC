@@ -1,0 +1,25 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "hal/hal_uart_console.c"
+        "hal/hal_board_gpio.c"
+        "hal/hal_adc_sense.c"
+        "hal/hal_mcpwm_motor.c"
+        "app/app_flux_observer.c"
+        "app/app_bode_sweep.c"
+        "app/app_foc_controller.c"
+        "app/app_serial_cmd.c"
+        "app/app_system_fsm.c"
+    INCLUDE_DIRS
+        "."
+        "hal"
+        "app"
+    REQUIRES
+        esp_driver_uart
+        esp_driver_gpio
+        esp_driver_mcpwm
+        esp_adc
+        esp_timer
+        soc
+        spi_flash
+)
